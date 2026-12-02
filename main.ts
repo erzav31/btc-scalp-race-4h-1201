@@ -16,9 +16,11 @@
 //    entries (the second at half size), 60-bar re-entry cooldown, exits on a
 //    100bps break below EMA48 or 250bps under its entry (sells everything).
 //    Pocket: $150 mean-reversion slices that buy dips of 8bps or more below the
-//    trailing 24-bar high and sell at +25bps, -50bps or after 15 bars. The
-//    pocket keeps the trade count above the 20-trade guardrail in every regime
-//    while the core rides the drift.
+//    trailing 24-bar high and sell at +25bps, -50bps or after 15 bars —
+//    except in a downtrend (EMA8 < EMA21), where the pocket sits out and
+//    only the core can trade, so dip-buys stop catching a falling knife.
+//    The pocket keeps the trade count above the 20-trade guardrail in
+//    up/flat regimes while the core rides the drift.
 //
 // Everything is deterministic: decisions come only from hello/batches, never
 // from the clock, the environment or randomness. Standard library only
@@ -43,8 +45,12 @@ const SCHED_MAP = new Map<number, [number, number]>();
 for (const [bar, side, frac] of SCHED) SCHED_MAP.set(bar, [side, frac]);
 
 // Race engine parameters (backtested on the dev window in 240-bar slices,
-// cold-start EMAs: up-window median +$15.6, worst +$0.3, 24-32 trades;
-// flat median +$1.6; down median -$7.6).
+// cold-start EMAs, faithful replica validated order-for-order against this
+// file: up-window median +$2.5, flat median -$5.2, down median -$16.7;
+// with the pocket downtrend guard: up +$3.0, flat -$4.7, down -$14.4 —
+// the guard cuts pocket losses in down windows (worst window pocket
+// -$6.2 -> -$2.4) but core stop-outs still dominate there, so the down
+// median stays well below -$2; see REPORT.md).
 const CORE_FRAC = 800; // per-mille of cash for the first core entry
 const CORE2_FRAC = 400; // per-mille for the second core entry
 const MAX_CORE_ENTRIES = 2;
@@ -214,11 +220,15 @@ async function main(): Promise<void> {
         }
 
         // Pocket: one $150 slice at a time, dip-buy / TP / SL / timeout.
+        // Downtrend guard: when EMA8 < EMA21 the trend is down and a dip
+        // is usually a falling knife, so the pocket sits out — only the
+        // core (which needs a confirmed uptrend to enter) can trade.
         if (!acted) {
           if (pocketQty === 0n) {
             let trailMax = -Infinity;
             for (const c of recentCloses) if (c > trailMax) trailMax = c;
-            if (trailMax > 0 && close <= trailMax * (1 - POCKET_BAND_BPS / 10000) && cash >= POCKET_USD) {
+            const downtrend = ema8 !== null && ema21 !== null && ema8 < ema21;
+            if (!downtrend && trailMax > 0 && close <= trailMax * (1 - POCKET_BAND_BPS / 10000) && cash >= POCKET_USD) {
               orders.push({ side: "buy", client_id: id("p"), symbol: SYMBOL, notional_quote_units: POCKET_USD.toString(), max_slippage_bps: MAX_SLIP_BPS });
             }
           } else if (pocketEntry !== null) {

@@ -26,12 +26,19 @@ randomness, fully deterministic.
   at half size, 60-bar re-entry cooldown) and sells everything on a 100bps
   break below EMA48 or 250bps under its entry. The pocket trades $150
   mean-reversion slices: buy dips of 8bps+ below the trailing 24-bar high,
-  sell at +25bps / -50bps / after 15 bars — keeping the trade count above the
-  20-trade guardrail in every regime while the core rides the drift.
+  sell at +25bps / -50bps / after 15 bars — except in a downtrend
+  (EMA8 < EMA21), where the pocket sits out and only the core can trade, so
+  dip-buys stop catching a falling knife.
 
-Backtested on the dev window in 240-bar slices (cold-start EMAs): up-window
-median +$15.6 (worst +$0.3, 24–32 trades), flat median +$1.6, down median
--$7.6.
+Backtested on the dev window in 240-bar slices (cold-start EMAs, faithful
+replica validated order-for-order against `main.ts` itself): up-window median
++$3.0 (worst -$1.0, 22–26 trades), flat median -$4.7, down median -$14.4
+(worst -$17.0). The downtrend guard cuts pocket losses in down windows
+(worst window pocket -$6.2 → -$2.4) and improves every regime median versus
+the unguarded engine (up +$2.5, flat -$5.2, down -$16.7), but core
+stop-outs still dominate down windows, so the down median stays well below
+-$2. Note the guard also drops the trade count below 20 in 5 of 11 windows
+(11–16 trades, worst in down/flat regimes) versus 24–36 unguarded.
 
 ## Run it
 
